@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V - Nguoi Trong San</title>
+  <style>
+    html,body{margin:0;height:100%;background:#101512;color:#eee;font:16px system-ui}
+    #unity-container{height:100%;display:grid;place-items:center}
+    canvas{width:min(100vw,1280px);height:min(100vh,800px);background:#101512;outline:none}
+    #loading,#failure{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#101512ed;z-index:10;padding:24px}
+    #failure[hidden],#loading[hidden]{display:none}
+    progress{width:min(75vw,360px);margin:16px auto}button{padding:12px 20px;font:inherit;cursor:pointer}
+  </style>
+<script>
+(() => {
+  const files = {"Build/2523bb70bb5f6fa538ca8cae0501e64c.wasm.gz":{"parts":["Build/2523bb70bb5f6fa538ca8cae0501e64c.wasm.gz.part000.bin"],"decodedBytes":35362456,"type":"application/wasm","decodedSha256":"c32c199b146ab713d2bf46e3375137d8d66d0d47d6b6fcf8692637f70c790ad9"},"Build/777034fc867d116ed8442158a5a3d06c.data.gz":{"parts":["Build/777034fc867d116ed8442158a5a3d06c.data.gz.part000.bin","Build/777034fc867d116ed8442158a5a3d06c.data.gz.part001.bin","Build/777034fc867d116ed8442158a5a3d06c.data.gz.part002.bin","Build/777034fc867d116ed8442158a5a3d06c.data.gz.part003.bin","Build/777034fc867d116ed8442158a5a3d06c.data.gz.part004.bin","Build/777034fc867d116ed8442158a5a3d06c.data.gz.part005.bin","Build/777034fc867d116ed8442158a5a3d06c.data.gz.part006.bin"],"decodedBytes":138284540,"type":"application/octet-stream","decodedSha256":"6744d33f954f7667da4f9087158392ba8c7ecbbcb7910610656b3e4e0e3c320b"}};
+  const nativeFetch = window.fetch.bind(window);
+  const base = new URL('.', location.href);
+  window.fetch = async (input, options) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return nativeFetch(input, options);
+    const item = files[url.pathname.slice(base.pathname.length)];
+    if (!item) return nativeFetch(input, options);
+    if (typeof DecompressionStream === 'undefined') throw new Error('Please update your browser to play this game.');
+    let part = 0, reader = null, canceled = false;
+    const compressed = new ReadableStream({
+      async pull(controller) {
+        try {
+          while (!canceled) {
+            if (!reader) {
+              if (part === item.parts.length) { controller.close(); return; }
+              const response = await nativeFetch(new URL(item.parts[part++], base), options);
+              if (!response.ok || !response.body) throw new Error('Game data download failed: ' + response.status);
+              reader = response.body.getReader();
+            }
+            const next = await reader.read();
+            if (next.done) { reader.releaseLock(); reader = null; continue; }
+            controller.enqueue(next.value); return;
+          }
+        } catch (error) { controller.error(error); }
+      },
+      async cancel(reason) { canceled = true; if (reader) await reader.cancel(reason); }
+    });
+    return new Response(compressed.pipeThrough(new DecompressionStream('gzip')), {
+      headers: {'Content-Type': item.type, 'Content-Length': String(item.decodedBytes),
+                'Cache-Control': 'public, max-age=31536000, immutable'}
+    });
+  };
+})();
+</script>
+</head>
+<body>
+  <div id="unity-container"><canvas id="unity-canvas" width="960" height="600" tabindex="0"></canvas></div>
+  <div id="loading"><p>Đang tải bệnh viện…</p><progress max="1" value="0"></progress></div>
+  <div id="failure" role="alert" hidden><p id="failure-message"></p><button id="reload">Tải lại trò chơi</button></div>
+  <script>
+    const canvas = document.querySelector('#unity-canvas');
+    const loading = document.querySelector('#loading');
+    const failure = document.querySelector('#failure');
+    const query = new URLSearchParams(location.search);
+    function showFailure(message) {
+      loading.hidden = true;
+      document.querySelector('#failure-message').textContent = message;
+      failure.hidden = false;
+    }
+    document.querySelector('#reload').onclick = () => location.reload();
+    // A restored WebGL context does not prove Unity's gameplay/resources recovered.
+    // Keep a usable HTML reload action until recovery is verified end-to-end.
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      showFailure('Kết nối đồ họa bị gián đoạn. Hãy tải lại để tiếp tục từ bản lưu hiện có.');
+    });
+    const config = {
+      arguments: [],
+      dataUrl: 'Build/777034fc867d116ed8442158a5a3d06c.data.gz',
+      frameworkUrl: 'Build/1e139bb085963e6b378400c52fb99b55.framework.js',
+      codeUrl: 'Build/2523bb70bb5f6fa538ca8cae0501e64c.wasm.gz',
+      streamingAssetsUrl: 'StreamingAssets',
+      companyName: "VHousePrototype",
+      productName: "V - Nguoi Trong San",
+      productVersion: "1.0",
+      // All Build payloads have content hashes. Persist large data/WASM through
+      // Unity Cache Storage as well as normal HTTP caching; no stale revalidation.
+      cacheControl: url => /\.(data|wasm|js)\.gz(?:\?|$)/.test(url) ? 'immutable' : 'no-store',
+      autoSyncPersistentDataPath: true,
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+      showBanner: (message, type) => {
+        if (type === 'error') showFailure('Không thể khởi động trò chơi. Hãy tải lại.');
+        console[type === 'error' ? 'error' : 'warn'](message);
+      }
+    };
+    const script = document.createElement('script');
+    script.src = 'Build/b2861bf0ee18038da49ccb7719ffe497.loader.js';
+    script.onerror = () => showFailure('Không tải được trò chơi. Kiểm tra kết nối rồi tải lại.');
+    
+          config.devicePixelRatio = 1;
+          config.matchWebGLToCanvasSize = false;
+          function resizeHospitalCanvas() {
+            const rect = canvas.getBoundingClientRect();
+            const scale = Math.min(1, 1280 / Math.max(1, rect.width), 800 / Math.max(1, rect.height));
+            const width = Math.max(1, Math.round(rect.width * scale));
+            const height = Math.max(1, Math.round(rect.height * scale));
+            if (canvas.width !== width) canvas.width = width;
+            if (canvas.height !== height) canvas.height = height;
+          }
+          new ResizeObserver(resizeHospitalCanvas).observe(canvas);
+          window.addEventListener('resize', resizeHospitalCanvas);
+          document.addEventListener('fullscreenchange', resizeHospitalCanvas);
+          resizeHospitalCanvas();
+          script.onload = () => createUnityInstance(canvas, config, progress => {
+      document.querySelector('progress').value = progress;
+    }).then(instance => {
+      loading.hidden = true;
+      window.hospitalReady = performance.now();
+      // Expose the bridge only for an explicitly requested short measurement.
+      if (query.get('hospital-performance') === '1') window.hospitalQA = instance;
+      canvas.focus();
+    }).catch(error => {
+      console.error(error);
+      showFailure('Không thể khởi động trò chơi. Kiểm tra kết nối rồi tải lại.');
+    });
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>
